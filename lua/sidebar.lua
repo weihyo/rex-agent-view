@@ -1,8 +1,9 @@
 -- No session discovery: every row belongs to a block started by this view.
-local terminal = dofile(debug.getinfo(1, 'S').source:match('^(.+)/') .. '/terminal.lua')
+local dir = debug.getinfo(1, 'S').source:gsub('^@', ''):match('^(.+)/') or '.'
+local terminal = dofile(dir .. '/terminal.lua')
 local M = {}
-local groups = { 'Waiting', 'Working', 'Unread', 'Recent', 'Older' }
-local colors = { Waiting = 33, Working = 36, Unread = 34, Recent = 39, Older = 2 }
+local groups = { 'Waiting', 'Working', 'Unread', 'Other' }
+local colors = { Waiting = 33, Working = 36, Unread = 34, Other = 39 }
 local symbols = {
     blocked = '!',
     error = '×',
@@ -28,7 +29,7 @@ function M.update(task, state, title, selected, now)
     task.state, task.title = state, title
 end
 
-local function group(task, now)
+function M.group(task)
     if task.state == 'blocked' or task.state == 'error' then
         return 'Waiting'
     end
@@ -38,10 +39,33 @@ local function group(task, now)
     if task.unread then
         return 'Unread'
     end
-    if now - task.updated >= 3600 then
-        return 'Older'
+    return 'Other'
+end
+
+function M.counts(tasks)
+    local waiting, unread, working = 0, 0, 0
+    for _, task in ipairs(tasks) do
+        local kind = M.group(task)
+        if kind == 'Waiting' then
+            waiting = waiting + 1
+        elseif kind == 'Working' then
+            working = working + 1
+        elseif kind == 'Unread' then
+            unread = unread + 1
+        end
     end
-    return 'Recent'
+    return waiting, unread, working
+end
+
+function M.nth(rows, n)
+    for _, row in ipairs(rows) do
+        if not row.heading then
+            n = n - 1
+            if n == 0 then
+                return row.key
+            end
+        end
+    end
 end
 
 local function age(seconds)
@@ -65,35 +89,46 @@ function M.rows(ui, tasks, launch, now)
         end
         return rows
     end
+    local query = ui.edit and ui.edit.kind == 'Find' and ui.edit.text:lower()
     for _, name in ipairs(groups) do
         local members = {}
         for _, t in ipairs(tasks) do
-            if group(t, now) == name then
+            if
+                M.group(t) == name
+                and (not query or (t.label .. ' ' .. (t.title or '')):lower():find(query, 1, true))
+            then
                 table.insert(members, t)
             end
         end
         if #members > 0 then
             table.sort(members, function(a, b)
+                if (a.pinned or false) ~= (b.pinned or false) then
+                    return a.pinned == true
+                end
                 if a.updated == b.updated then
                     return a.id < b.id
                 end
                 return a.updated > b.updated
             end)
-            local folded = ui.folded[name]
-            table.insert(rows, {
-                key = name,
-                heading = true,
-                color = colors[name],
-                text = name,
-                count = tostring(#members),
-                symbol = folded and '▸' or '▾',
-            })
+            local folded = not query and ui.folded[name]
+            if not query then
+                table.insert(rows, {
+                    key = name,
+                    heading = true,
+                    color = colors[name],
+                    text = name,
+                    count = tostring(#members),
+                    symbol = folded and '▸' or '▾',
+                })
+            end
             if not folded then
                 for _, t in ipairs(members) do
+                    local detail = t.title and t.title ~= t.label and t.title or nil
                     table.insert(rows, {
                         key = t.id,
-                        text = t.label,
-                        title = t.title,
+                        text = not t.named and detail or t.label,
+                        title = detail and (t.named and detail or t.label),
+                        pinned = t.pinned,
                         symbol = t.unread and '●' or symbols[t.state] or '?',
                         color = t.state == 'error' and 31 or colors[name],
                         age = age(now - t.updated),
@@ -109,8 +144,8 @@ local function fit(text, width)
     if width < 1 then
         return ''
     end
-    local part = terminal.clip(text, width)
-    if #part < #text then
+    local part, truncated = terminal.clip(text, width)
+    if truncated then
         return terminal.clip(text, width - 1) .. '…'
     end
     return part
@@ -122,6 +157,11 @@ local shortcuts = {
     { 'Space', 'Like Enter', 'Pick' },
     { '1-9', 'Quick pick', 'Pick' },
     { '+ n', 'New agent', 'New' },
+    { '/', 'Find task' },
+    { 'r', 'Rename' },
+    { 'p', 'Pin/unpin' },
+    { 'x', 'Close task' },
+    { 'Esc', 'Hide/back' },
     { '←→ []', 'Scroll' },
     { '?', 'Toggle help', 'Help' },
     { 'q', 'Go back', 'Back' },
@@ -131,7 +171,7 @@ local shortcuts = {
 
 function M.draw(ui, tasks, selected, launch, size, now)
     local w, h = size.columns, size.rows
-    local out = { '\27[0m\27[2J' }
+    local out = { '\27[?2026h\27[0m\27[2J' }
     local function put(y, x, style, text)
         if x <= w and y <= h then
             table.insert(out, ('\27[%d;%dH\27[%sm%s\27[0m'):format(y, x, style, text))
@@ -155,7 +195,19 @@ function M.draw(ui, tasks, selected, launch, size, now)
         title = w >= 13 and 'Shortcuts' or 'Help'
     end
     local last = math.max(1, w - 1)
-    if ui.help then
+    if ui.edit then
+        local edit = ui.edit
+        if edit.kind == 'Close' then
+            title = 'Close? y/N ' .. edit.text
+        else
+            local text = edit.text
+            local limit = math.max(1, w - #edit.kind - 4)
+            while select(2, terminal.clip(text, limit)) do
+                text = text:gsub('^[^\128-\191][\128-\191]*', '')
+            end
+            title = edit.kind .. ': ' .. text .. '▏'
+        end
+    elseif ui.help then
         button(last, '×', '?')
     else
         if w >= 6 then
@@ -163,7 +215,7 @@ function M.draw(ui, tasks, selected, launch, size, now)
         end
         button(last, ui.adding and '×' or '+', '+')
     end
-    put(1, 2, '1', fit(title, w - (ui.help and 4 or 7)))
+    put(1, 2, '1', fit(title, w - (ui.edit and 1 or ui.help and 4 or 7)))
     local top = h >= 6 and 2 or 1
     if top == 2 then
         put(2, 2, '2', string.rep('─', math.max(0, w - 2)))
@@ -189,10 +241,14 @@ function M.draw(ui, tasks, selected, launch, size, now)
                 put(top + i, 8, '39', fit(description, w - 7))
             end
         end
+        table.insert(out, '\27[?2026l')
         return table.concat(out)
     end
 
     local rows = M.rows(ui, tasks, launch, now)
+    if #rows == 0 and ui.edit and ui.edit.kind == 'Find' then
+        put(top + 1, 2, '2', fit('No matches', w - 1))
+    end
     local index, headings, details = 1, 0, 0
     for i, row in ipairs(rows) do
         if row.key == (ui.cursor or selected) then
@@ -212,8 +268,8 @@ function M.draw(ui, tasks, selected, launch, size, now)
     end
     -- Drop blank lines first, then fold subtitles into their parent row.
     -- Each second line belongs to the same mouse target, not a keyboard stop.
-    local subtitles = #rows + details <= available
-    local spaced = #rows + details + headings - 1 <= available
+    local subtitles = w >= 20 and #rows + details <= available
+    local spaced = #rows + (subtitles and details or 0) + headings - 1 <= available
     local y = top
     for j = 1, available do
         local row = rows[j + ui.offset]
@@ -238,6 +294,9 @@ function M.draw(ui, tasks, selected, launch, size, now)
             if row.title and not subtitles then
                 label, age = label .. ' · ' .. row.title, ''
             end
+            if row.pinned then
+                label = '* ' .. label
+            end
             if active then
                 put(y, 1, '1;34', '▎')
             end
@@ -261,14 +320,82 @@ function M.draw(ui, tasks, selected, launch, size, now)
         end
     end
     ui.rows, ui.index, ui.capacity = rows, index, available
+    table.insert(out, '\27[?2026l')
     return table.concat(out)
 end
 
 -- Resolve a mouse hit against the frame actually drawn, not a newly sorted list.
 function M.input(ui, key, y)
     ui.error = nil
+    local rows = ui.rows or {}
+    local index = ui.index or 1
+    local buttons = ui.buttons or {}
+    local hit = ui.hit or {}
+    local edit = ui.edit
+    if edit then
+        if key == 'scroll_up' or key == 'scroll_down' then
+            return
+        end
+        if key == 'escape' then
+            ui.edit, ui.cursor, ui.follow = nil, nil, true
+            return
+        end
+        if edit.kind == 'Close' then
+            ui.edit = nil
+            if key == 'y' and not y then
+                return 'close', edit.id
+            end
+            return
+        end
+        if key == '\r' or (y and edit.kind == 'Find') then
+            local id = y and hit[y] or (not y and rows[index] and rows[index].key)
+            ui.edit, ui.cursor, ui.follow = nil, nil, true
+            if edit.kind == 'Rename' then
+                if edit.text:find('%S') then
+                    return 'rename', edit.id, edit.text
+                end
+                return
+            end
+            return id or nil
+        end
+        if y or key == 'left' or key == 'right' then
+            return
+        elseif key == 'up' or key == 'down' then
+            if edit.kind ~= 'Find' then
+                return
+            end
+        else
+            if key == '\127' or key == '\b' then
+                edit.text = edit.text:gsub('[^\128-\191][\128-\191]*$', '')
+            elseif #edit.text + #key <= 100 and key:byte() >= 32 then
+                edit.text = edit.text .. key
+            end
+            if edit.kind == 'Find' then
+                ui.cursor, ui.offset, ui.follow = nil, 0, true
+            end
+            return
+        end
+    end
+    if key == 'up' then
+        key = 'k'
+    elseif key == 'down' then
+        key = 'j'
+    elseif key == 'left' or key == 'scroll_up' then
+        key = '['
+    elseif key == 'right' or key == 'scroll_down' then
+        key = ']'
+    end
+    if key == 'escape' then
+        if not ui.help and not ui.adding then
+            return 'hide'
+        end
+        key = 'q'
+    end
     if y == 1 then
-        key, y = ui.buttons[key], nil
+        key, y = buttons[key], nil
+        if not key then
+            return
+        end
     end
     if key == '?' or (ui.help and key == 'q') then
         if ui.help then
@@ -280,7 +407,7 @@ function M.input(ui, key, y)
     end
     if ui.help then
         if key == 'j' or key == ']' then
-            ui.help = math.min(ui.helpLimit, ui.help + 1)
+            ui.help = math.min(ui.helpLimit or 0, ui.help + 1)
         end
         if key == 'k' or key == '[' then
             ui.help = math.max(0, ui.help - 1)
@@ -288,37 +415,51 @@ function M.input(ui, key, y)
         return
     end
     if y then
-        key = ui.hit[y]
+        key = hit[y]
+    elseif not ui.adding and key == '/' then
+        ui.edit, ui.cursor, ui.offset = { kind = 'Find', text = '' }, nil, 0
+        return
+    elseif not ui.adding and (key == 'r' or key == 'p' or key == 'x') then
+        local row = rows[index]
+        if row and not row.heading then
+            if key == 'p' then
+                return 'pin', row.key
+            end
+            ui.edit = {
+                kind = key == 'r' and 'Rename' or 'Close',
+                id = row.key,
+                text = key == 'r' and '' or row.text,
+            }
+        end
+        return
     elseif key == '[' or key == ']' then
-        local limit = math.max(0, #ui.rows - ui.capacity)
-        ui.offset = math.max(0, math.min(limit, ui.offset + (key == '[' and -2 or 2)))
+        local limit = math.max(0, #rows - (ui.capacity or 0))
+        ui.offset = math.max(0, math.min(limit, (ui.offset or 0) + (key == '[' and -2 or 2)))
         return
     elseif key == 'j' or key == 'k' then
-        if #ui.rows > 0 then
-            local next = (ui.index - 1 + (key == 'j' and 1 or -1)) % #ui.rows + 1
-            ui.cursor, ui.follow = ui.rows[next].key, true
+        if #rows > 0 then
+            local next = (index - 1 + (key == 'j' and 1 or -1)) % #rows + 1
+            ui.cursor, ui.follow = rows[next].key, true
         end
         return
     elseif key == '\r' or key == ' ' then
-        key = ui.rows[ui.index] and ui.rows[ui.index].key
+        key = rows[index] and rows[index].key
     elseif key == 'q' then
         if not ui.adding then
             return 'release'
         end
         key = '+'
-    elseif tonumber(key) then
+    elseif key:match('^[1-9]$') then
         key = tonumber(key)
-        if not ui.adding then
-            for _, row in ipairs(ui.rows) do
-                if not row.heading then
-                    key = key - 1
-                    if key == 0 then
-                        return row.key
-                    end
-                end
+        if ui.adding then
+            if not rows[key] then
+                return
             end
-            return
+        else
+            return M.nth(rows, key)
         end
+    elseif key ~= '+' and key ~= 'n' then
+        return
     end
     if not key then
         return

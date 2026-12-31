@@ -51,12 +51,13 @@ jobs:
           # The shared Actions lint job runs arbitre.
           args: --check --skip-step arbitre
 
-      - name: Check Lua syntax and run terminal tests
+      - name: Check Lua syntax and run portable tests
         shell: bash
         run: |
           set -euo pipefail
           git ls-files -z -- '*.lua' | xargs -0 -n 1 luac5.1 -p --
           lua5.1 tests/terminal.lua
+          lua5.1 tests/sidebar.lua
 
   gate:
     name: CI
