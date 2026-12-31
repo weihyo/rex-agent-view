@@ -5,13 +5,14 @@ An MIT-licensed Lua plugin for Rex on macOS. It turns one pane into a task list 
 ## Entry points
 
 - [README.md](README.md) covers installation and first use. [USAGE.md](USAGE.md) covers controls, profiles, and optional Rex integration.
-- `agent_view.lua` runs in the foreground. It loads `agents.lua` by default and tracks only the terminals it creates. `sidebar.lua` groups and renders tasks. `terminal.lua` handles input, text clipping, and status reports.
-- `plugin.lua` registers a command palette action and returns a command that the host can embed in a layout.
-- [tests.lua](tests.lua) exercises terminal input and isolation between views. It uses [examples/demo.lua](examples/demo.lua) to simulate agents without contacting a model.
+- `agent_view.lua` runs in the foreground. It loads `agents.lua` by default and tracks only the terminals it creates.
+- `lua/sidebar.lua` groups and renders tasks. `lua/terminal.lua` handles input, text clipping, and status reports. `lua/views.lua` tracks sidebar ownership and recovery across Rex actions.
+- `plugin.lua` registers command palette actions and returns a command that the host can embed in a layout.
+- [tests/run.lua](tests/run.lua) exercises terminal input and isolation between views. It uses [examples/demo.lua](examples/demo.lua) to simulate agents without contacting a model.
 
 ## Local checks
 
-Run `hk check --all` with the [hook dependencies](CONTRIBUTING.md#git-hooks) and the full [local checks](CONTRIBUTING.md#local-checks) with the Rex server running. Repeat the checks in a separate copy for entry point or path changes. `rex do ./tests.lua` includes the [portable terminal tests](tests/terminal.lua). Run `stylua .` separately to format files and review the diff.
+Run `hk check --all` with the [hook dependencies](CONTRIBUTING.md#git-hooks) and the full [local checks](CONTRIBUTING.md#local-checks) with the Rex server running. Repeat the checks in a separate copy for entry point or path changes. `rex do ./tests/run.lua` includes the portable [terminal](tests/terminal.lua) and [sidebar](tests/sidebar.lua) tests. Run `stylua .` separately to format files and review the diff.
 
 ## Contributions
 

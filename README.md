@@ -26,9 +26,9 @@ view="$HOME/Projects/rex-agent-view"
 rex do "$view/agent_view.lua"
 ```
 
-The [default profile](agents.lua) starts `pi` in the current directory if it’s installed. Otherwise, you can choose from the installed alternatives: Codex, agy, or Claude Code. If none of these programs are installed, [try the demo](#try-it-without-an-agent) instead.
+The [default profile](agents.lua) opens the **New Agent** menu. It lists the programs you have installed: Pi, Codex, agy, or Claude Code. Click an agent or press its number to start it in the current directory. If none are installed, [try the demo](#try-it-without-an-agent) instead.
 
-- Click **+** to start an agent. You can run several instances of the same program.
+- Click **+** to start another agent. You can run several instances of the same program.
 - Click a task to focus its terminal. Other agents keep running in the background.
 - Click **?** for shortcuts. Keyboard controls apply while the sidebar has focus.
 - Press **q** in the task list to exit and restore all agent terminals as ordinary panes. Closing the sidebar directly can leave background terminals detached.
