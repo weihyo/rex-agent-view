@@ -1,0 +1,19 @@
+# OS metadata and temporary files
+.DS_Store
+._*
+.Trash-*/
+.nfs*
+
+# Editor swap files and backups
+*.swp
+*.swo
+*~
+
+# Local worktrees
+/.worktrees/
+
+# Keep local environment files private, but track examples.
+.env
+.env.*
+!.env.example
+!.env.*.example
