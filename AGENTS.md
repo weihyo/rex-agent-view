@@ -11,15 +11,14 @@ An MIT-licensed Lua plugin for Rex on macOS. It turns one pane into a task list 
 
 ## Local checks
 
-Run these from the repository root with the Rex server running. Rex supplies the Lua runtime. StyLua uses [stylua.toml](stylua.toml).
+Run `hk check --all` with the [hook dependencies](CONTRIBUTING.md#git-hooks) and the full [local checks](CONTRIBUTING.md#local-checks) with the Rex server running. Repeat the checks in a separate copy for entry point or path changes. `rex do ./tests.lua` includes the [portable terminal tests](tests/terminal.lua). Run `stylua .` separately to format files and review the diff.
 
-```sh
-stylua --check .
-rex config check examples/init.lua
-rex do ./tests.lua
-```
+## Contributions
 
-The example must register one action and no key bindings. When changing entry points or path resolution, repeat the checks in a separate copy. The example must load that copy, not an installed plugin. Run `stylua .` separately to format files and review the diff.
+Before preparing a change for commit, read [contribute](.agents/skills/contribute/SKILL.md). Keep the [pinned copy](.agents/contribute.lock.json) unchanged except during a verified upgrade or rollback. Keep project policy here.
+
+- Follow the [changelog rules](.agents/skills/contribute/references/changelog.md) for [CHANGELOG.md](CHANGELOG.md). User-facing changes include agent profiles, controls, task status, pane behavior and Rex integration.
+- Before merging, require both [CI jobs](.github/workflows/ci.yml) (Actions lint and file checks with Lua tests) and the `CI` gate to pass on the latest PR head. CI does not run the Rex session tests.
 
 ## Boundaries
 
